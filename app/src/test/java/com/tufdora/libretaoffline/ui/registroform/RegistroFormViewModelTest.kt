@@ -6,6 +6,7 @@ import com.tufdora.libretaoffline.data.FakeLibretaRepository
 import com.tufdora.libretaoffline.data.FakePhotoStorage
 import com.tufdora.libretaoffline.model.Ficha
 import com.tufdora.libretaoffline.model.Registro
+import com.tufdora.libretaoffline.model.RegistroCategory
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -38,9 +39,11 @@ class RegistroFormViewModelTest {
         assertNotNull(viewModel.uiState.value.amountError)
 
         viewModel.onAmountChange("1200,50")
+        viewModel.onCategoryChange(RegistroCategory.PAGO.label)
         viewModel.onObservationChange("Pagado en efectivo")
         assertTrue(viewModel.uiState.value.isFormValid)
         assertNull(viewModel.uiState.value.amountError)
+        assertEquals("Pago", viewModel.uiState.value.category)
 
         viewModel.onSaveClick()
 
@@ -48,6 +51,7 @@ class RegistroFormViewModelTest {
         val saved = repository.getRegistro(1L)
         assertEquals("Pago luz", saved?.title)
         assertEquals(120_050L, saved?.amountCents)
+        assertEquals("Pago", saved?.category)
         assertEquals("Pagado en efectivo", saved?.observation)
     }
 

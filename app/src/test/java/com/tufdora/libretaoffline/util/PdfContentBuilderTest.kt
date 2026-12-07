@@ -31,11 +31,13 @@ class PdfContentBuilderTest {
             photoPath = "photos/recibo.jpg",
             occurredAtEpochMillis = 1_765_120_000_000L,
             createdAtEpochMillis = 1_765_120_000_000L,
+            category = "Comprobante",
         )
 
         val model = PdfContentBuilder.buildRegistroPdfModel(ficha, registro, ZoneOffset.UTC)
 
         assertEquals("comprobante_registro_12_pago_luz_edenor.pdf", model.fileName)
+        assertEquals("Comprobante", model.category)
         assertEquals("$ 24.550,50", model.amountFormatted)
         assertTrue(model.hasPhoto)
         assertEquals("Comprobante: Pago luz / Edenor! (Depto 2B — Alquiler)", model.shareSubject)
@@ -57,6 +59,7 @@ class PdfContentBuilderTest {
         assertEquals("2 registros", model.registroCountLabel)
         assertEquals("$ 100.000,00", model.totalAmountFormatted)
         assertEquals(2, model.entries.size)
+        assertEquals("General", model.entries[0].category)
         assertFalse(model.entries[0].hasPhoto)
         assertNull(model.entries[1].amountFormatted)
         assertTrue(model.entries[1].hasPhoto)

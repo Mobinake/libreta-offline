@@ -6,6 +6,7 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.tufdora.libretaoffline.model.Registro
+import com.tufdora.libretaoffline.model.RegistroCategory
 
 /**
  * Tabla `registros` en Room (lado `N` de la relación 1:N con borrado en cascada).
@@ -39,6 +40,8 @@ data class RegistroEntity(
     val occurredAtEpochMillis: Long,
     @ColumnInfo(name = "created_at_epoch_millis")
     val createdAtEpochMillis: Long,
+    @ColumnInfo(name = "category", defaultValue = "'General'")
+    val category: String = RegistroCategory.DEFAULT_LABEL,
 )
 
 fun RegistroEntity.toModel(): Registro = Registro(
@@ -50,4 +53,5 @@ fun RegistroEntity.toModel(): Registro = Registro(
     photoPath = photoPath,
     occurredAtEpochMillis = occurredAtEpochMillis,
     createdAtEpochMillis = createdAtEpochMillis,
+    category = category,
 )

@@ -10,6 +10,8 @@ import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -18,11 +20,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -32,6 +36,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -68,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.tufdora.libretaoffline.model.RegistroCategory
 import com.tufdora.libretaoffline.ui.theme.LibretaOfflineTheme
 import java.io.File
 
@@ -107,6 +113,7 @@ fun RegistroFormRoute(
         onTitleChange = viewModel::onTitleChange,
         onAmountChange = viewModel::onAmountChange,
         onObservationChange = viewModel::onObservationChange,
+        onCategoryChange = viewModel::onCategoryChange,
         onDateSelected = viewModel::onDateSelected,
         onTimeSelected = viewModel::onTimeSelected,
         onPickGalleryClick = {
@@ -133,7 +140,7 @@ fun RegistroFormRoute(
 /**
  * Pantalla stateless de formulario para crear o editar un registro hijo.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun RegistroFormScreen(
     uiState: RegistroFormUiState,
@@ -141,6 +148,7 @@ fun RegistroFormScreen(
     onTitleChange: (String) -> Unit,
     onAmountChange: (String) -> Unit,
     onObservationChange: (String) -> Unit,
+    onCategoryChange: (String) -> Unit,
     onDateSelected: (Long) -> Unit,
     onTimeSelected: (Int, Int) -> Unit,
     onPickGalleryClick: () -> Unit,
@@ -276,6 +284,38 @@ fun RegistroFormScreen(
                             onClick = { showTimePicker = true },
                             modifier = Modifier.weight(1f),
                         )
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Categoría",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            RegistroCategory.entries.forEach { option ->
+                                val isSelected = uiState.category == option.label
+                                FilterChip(
+                                    selected = isSelected,
+                                    onClick = { onCategoryChange(option.label) },
+                                    label = { Text(text = option.label) },
+                                    leadingIcon = if (isSelected) {
+                                        {
+                                            Icon(
+                                                imageVector = Icons.Default.Check,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                )
+                            }
+                        }
                     }
 
                     OutlinedTextField(
@@ -542,6 +582,7 @@ private fun RegistroFormCreatePreview() {
             onTitleChange = {},
             onAmountChange = {},
             onObservationChange = {},
+            onCategoryChange = {},
             onDateSelected = {},
             onTimeSelected = { _, _ -> },
             onPickGalleryClick = {},

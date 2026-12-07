@@ -4,14 +4,14 @@ import androidx.room.Database
 import androidx.room.RoomDatabase
 
 /**
- * Base de datos local Room v1 de Libreta Offline.
+ * Base de datos local Room v2 de Libreta Offline.
  */
 @Database(
     entities = [
         FichaEntity::class,
         RegistroEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class LibretaDatabase : RoomDatabase() {

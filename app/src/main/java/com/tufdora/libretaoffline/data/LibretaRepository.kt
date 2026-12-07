@@ -4,6 +4,7 @@ import com.tufdora.libretaoffline.model.Ficha
 import com.tufdora.libretaoffline.model.FichaDetail
 import com.tufdora.libretaoffline.model.FichaSummary
 import com.tufdora.libretaoffline.model.Registro
+import com.tufdora.libretaoffline.model.RegistroCategory
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -35,6 +36,7 @@ interface LibretaRepository {
         observation: String,
         occurredAtEpochMillis: Long,
         photoPath: String? = null,
+        category: String = RegistroCategory.DEFAULT_LABEL,
     ): Long
 
     suspend fun deleteRegistro(registroId: Long)

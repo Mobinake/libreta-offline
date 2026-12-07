@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tufdora.libretaoffline.data.LibretaRepository
 import com.tufdora.libretaoffline.data.media.PhotoStorage
+import com.tufdora.libretaoffline.model.RegistroCategory
 import com.tufdora.libretaoffline.navigation.NO_ID
 import com.tufdora.libretaoffline.util.AmountParseResult
 import com.tufdora.libretaoffline.util.LibretaDateTime
@@ -33,6 +34,7 @@ data class RegistroFormUiState(
     val selectedDateUtcMillis: Long = 0L,
     val selectedHour: Int = 10,
     val selectedMinute: Int = 0,
+    val category: String = RegistroCategory.DEFAULT_LABEL,
     val photoPath: String? = null,
     val photoFilePath: String? = null,
     val isImportingPhoto: Boolean = false,
@@ -87,6 +89,8 @@ class RegistroFormViewModel @Inject constructor(
             val draftObservation = savedStateHandle.get<String>(KEY_DRAFT_OBSERVATION).orEmpty()
             val draftOccurredAt = savedStateHandle.get<Long>(KEY_DRAFT_OCCURRED_AT)
                 ?: System.currentTimeMillis()
+            val draftCategory = savedStateHandle.get<String>(KEY_DRAFT_CATEGORY)
+                ?: RegistroCategory.DEFAULT_LABEL
             val draftPhotoPath = savedStateHandle.get<String>(KEY_DRAFT_PHOTO_PATH)
 
             _uiState.update {
@@ -96,6 +100,7 @@ class RegistroFormViewModel @Inject constructor(
                     amountInput = draftAmount,
                     observation = draftObservation,
                     occurredAtEpochMillis = draftOccurredAt,
+                    category = draftCategory,
                     photoPath = draftPhotoPath,
                     isLoading = false,
                 )
@@ -117,6 +122,7 @@ class RegistroFormViewModel @Inject constructor(
                     amountInput = "",
                     observation = "",
                     occurredAtEpochMillis = now,
+                    category = RegistroCategory.DEFAULT_LABEL,
                     photoPath = null,
                     originalPhotoPath = null,
                 )
@@ -127,6 +133,7 @@ class RegistroFormViewModel @Inject constructor(
                         amountInput = "",
                         observation = "",
                         occurredAtEpochMillis = now,
+                        category = RegistroCategory.DEFAULT_LABEL,
                         photoPath = null,
                         isLoading = false,
                     )
@@ -146,6 +153,7 @@ class RegistroFormViewModel @Inject constructor(
                     amountInput = initialAmount,
                     observation = existing.observation,
                     occurredAtEpochMillis = existing.occurredAtEpochMillis,
+                    category = existing.category,
                     photoPath = existing.photoPath,
                     originalPhotoPath = existing.photoPath,
                 )
@@ -156,6 +164,7 @@ class RegistroFormViewModel @Inject constructor(
                         amountInput = initialAmount,
                         observation = existing.observation,
                         occurredAtEpochMillis = existing.occurredAtEpochMillis,
+                        category = existing.category,
                         photoPath = existing.photoPath,
                         isLoading = false,
                     )
@@ -174,6 +183,7 @@ class RegistroFormViewModel @Inject constructor(
                 amountInput = it.amountInput,
                 observation = it.observation,
                 occurredAtEpochMillis = it.occurredAtEpochMillis,
+                category = it.category,
                 photoPath = it.photoPath,
             )
         }
@@ -189,6 +199,7 @@ class RegistroFormViewModel @Inject constructor(
                 amountInput = newAmount,
                 observation = it.observation,
                 occurredAtEpochMillis = it.occurredAtEpochMillis,
+                category = it.category,
                 photoPath = it.photoPath,
             )
         }
@@ -203,6 +214,23 @@ class RegistroFormViewModel @Inject constructor(
                 amountInput = it.amountInput,
                 observation = newObservation,
                 occurredAtEpochMillis = it.occurredAtEpochMillis,
+                category = it.category,
+                photoPath = it.photoPath,
+            )
+        }
+    }
+
+    fun onCategoryChange(newCategory: String) {
+        val normalized = RegistroCategory.fromLabel(newCategory).label
+        savedStateHandle[KEY_DRAFT_CATEGORY] = normalized
+        _uiState.update {
+            buildState(
+                base = it.copy(errorMessage = null),
+                title = it.title,
+                amountInput = it.amountInput,
+                observation = it.observation,
+                occurredAtEpochMillis = it.occurredAtEpochMillis,
+                category = normalized,
                 photoPath = it.photoPath,
             )
         }
@@ -220,6 +248,7 @@ class RegistroFormViewModel @Inject constructor(
                 amountInput = it.amountInput,
                 observation = it.observation,
                 occurredAtEpochMillis = updatedMillis,
+                category = it.category,
                 photoPath = it.photoPath,
             )
         }
@@ -237,6 +266,7 @@ class RegistroFormViewModel @Inject constructor(
                 amountInput = it.amountInput,
                 observation = it.observation,
                 occurredAtEpochMillis = updatedMillis,
+                category = it.category,
                 photoPath = it.photoPath,
             )
         }
@@ -325,6 +355,7 @@ class RegistroFormViewModel @Inject constructor(
             amountInput = snapshot.amountInput,
             observation = snapshot.observation,
             occurredAtEpochMillis = snapshot.occurredAtEpochMillis,
+            category = snapshot.category,
             photoPath = snapshot.photoPath,
         )
         if (!validated.isFormValid) {
@@ -349,6 +380,7 @@ class RegistroFormViewModel @Inject constructor(
                     observation = validated.observation,
                     occurredAtEpochMillis = validated.occurredAtEpochMillis,
                     photoPath = validated.photoPath,
+                    category = validated.category,
                 )
                 _uiState.update { it.copy(isSaving = false, isSaved = true) }
             } catch (e: Exception) {
@@ -408,6 +440,7 @@ class RegistroFormViewModel @Inject constructor(
         amountInput: String,
         observation: String,
         occurredAtEpochMillis: Long,
+        category: String,
         photoPath: String?,
         originalPhotoPath: String?,
     ) {
@@ -415,6 +448,7 @@ class RegistroFormViewModel @Inject constructor(
         savedStateHandle[KEY_DRAFT_AMOUNT] = amountInput
         savedStateHandle[KEY_DRAFT_OBSERVATION] = observation
         savedStateHandle[KEY_DRAFT_OCCURRED_AT] = occurredAtEpochMillis
+        savedStateHandle[KEY_DRAFT_CATEGORY] = category
         savedStateHandle[KEY_DRAFT_PHOTO_PATH] = photoPath
         savedStateHandle[KEY_ORIGINAL_PHOTO_PATH] = originalPhotoPath
         savedStateHandle[KEY_DRAFT_INITIALIZED] = true
@@ -426,6 +460,7 @@ class RegistroFormViewModel @Inject constructor(
         amountInput: String,
         observation: String,
         occurredAtEpochMillis: Long,
+        category: String,
         photoPath: String?,
         isLoading: Boolean = base.isLoading,
     ): RegistroFormUiState {
@@ -458,6 +493,7 @@ class RegistroFormViewModel @Inject constructor(
             selectedDateUtcMillis = LibretaDateTime.toUtcDatePickerMillis(occurredAtEpochMillis),
             selectedHour = hour,
             selectedMinute = minute,
+            category = category,
             photoPath = photoPath,
             photoFilePath = resolvedFilePath,
             titleError = titleError,
@@ -473,6 +509,7 @@ class RegistroFormViewModel @Inject constructor(
         const val KEY_DRAFT_AMOUNT = "draft_registro_amount"
         const val KEY_DRAFT_OBSERVATION = "draft_registro_observation"
         const val KEY_DRAFT_OCCURRED_AT = "draft_registro_occurred_at"
+        const val KEY_DRAFT_CATEGORY = "draft_registro_category"
         const val KEY_DRAFT_PHOTO_PATH = "draft_registro_photo_path"
         const val KEY_ORIGINAL_PHOTO_PATH = "draft_registro_original_photo_path"
         const val KEY_PENDING_CAMERA_PATH = "draft_registro_pending_camera_path"

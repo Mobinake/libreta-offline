@@ -4,6 +4,7 @@ import com.tufdora.libretaoffline.model.Ficha
 import com.tufdora.libretaoffline.model.FichaDetail
 import com.tufdora.libretaoffline.model.FichaSummary
 import com.tufdora.libretaoffline.model.Registro
+import com.tufdora.libretaoffline.model.RegistroCategory
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -40,7 +41,8 @@ class FakeLibretaRepository(
                             ficha.subtitle.contains(needle, ignoreCase = true) ||
                             children.any { child ->
                                 child.title.contains(needle, ignoreCase = true) ||
-                                    child.observation.contains(needle, ignoreCase = true)
+                                    child.observation.contains(needle, ignoreCase = true) ||
+                                    child.category.contains(needle, ignoreCase = true)
                             }
                     }
                 }
@@ -137,10 +139,12 @@ class FakeLibretaRepository(
         observation: String,
         occurredAtEpochMillis: Long,
         photoPath: String?,
+        category: String,
     ): Long {
         val now = ++clockMillis
         val cleanTitle = title.trim()
         val cleanObservation = observation.trim()
+        val cleanCategory = category.trim().ifEmpty { RegistroCategory.DEFAULT_LABEL }
         if (fichasFlow.value.none { it.id == fichaId }) {
             throw NoSuchElementException("Ficha no encontrada: $fichaId")
         }
@@ -157,6 +161,7 @@ class FakeLibretaRepository(
                     photoPath = photoPath,
                     occurredAtEpochMillis = occurredAtEpochMillis,
                     createdAtEpochMillis = now,
+                    category = cleanCategory,
                 )
             }
             newId
@@ -172,6 +177,7 @@ class FakeLibretaRepository(
                             observation = cleanObservation,
                             photoPath = photoPath,
                             occurredAtEpochMillis = occurredAtEpochMillis,
+                            category = cleanCategory,
                         )
                     } else {
                         item
