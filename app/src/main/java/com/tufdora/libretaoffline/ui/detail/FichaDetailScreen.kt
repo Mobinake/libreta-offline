@@ -1,10 +1,17 @@
 package com.tufdora.libretaoffline.ui.detail
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,13 +21,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -29,13 +42,19 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -54,13 +73,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.tufdora.libretaoffline.data.pdf.PdfExportResult
+import com.tufdora.libretaoffline.data.reminder.ReminderNotificationHelper
 import com.tufdora.libretaoffline.model.Ficha
 import com.tufdora.libretaoffline.model.FichaDetail
 import com.tufdora.libretaoffline.model.Registro
@@ -68,11 +90,12 @@ import com.tufdora.libretaoffline.ui.theme.LibretaOfflineTheme
 import com.tufdora.libretaoffline.util.LibretaDateTime
 import com.tufdora.libretaoffline.util.MoneyFormatter
 import com.tufdora.libretaoffline.util.PdfShareIntents
+import com.tufdora.libretaoffline.util.ReminderDelayOption
 import kotlinx.coroutines.launch
 import java.io.File
 
 /**
- * Conector stateful que enlaza [FichaDetailViewModel] y acciones PDF con [FichaDetailScreen].
+ * Conector stateful que enlaza [FichaDetailViewModel], permisos de notificación y acciones PDF.
  */
 @Composable
 fun FichaDetailRoute(
@@ -86,10 +109,39 @@ fun FichaDetailRoute(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val isFichaDeleted by viewModel.isFichaDeleted.collectAsStateWithLifecycle()
     val pdfExportState by viewModel.pdfExportState.collectAsStateWithLifecycle()
+    val isReminderScheduled by viewModel.isReminderScheduled.collectAsStateWithLifecycle()
+    val reminderMessage by viewModel.reminderMessage.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
+    var showScheduleReminderDialog by rememberSaveable { mutableStateOf(false) }
+
+    fun showNotificationsDisabledSnackbar() {
+        coroutineScope.launch {
+            val result = snackbarHostState.showSnackbar(
+                message = "Habilitá las notificaciones en Ajustes para recibir recordatorios.",
+                actionLabel = "Ajustes",
+                duration = SnackbarDuration.Long,
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                PdfShareIntents.launchIntentSafely(
+                    context = context,
+                    intent = ReminderNotificationHelper.createAppNotificationSettingsIntent(context),
+                )
+            }
+        }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted && ReminderNotificationHelper.canPostNotifications(context)) {
+            showScheduleReminderDialog = true
+        } else {
+            showNotificationsDisabledSnackbar()
+        }
+    }
 
     LaunchedEffect(isFichaDeleted) {
         if (isFichaDeleted) {
@@ -104,9 +156,18 @@ fun FichaDetailRoute(
         }
     }
 
+    LaunchedEffect(reminderMessage) {
+        reminderMessage?.let { message ->
+            snackbarHostState.showSnackbar(message)
+            viewModel.onConsumeReminderMessage()
+        }
+    }
+
     FichaDetailScreen(
         uiState = uiState,
         pdfExportState = pdfExportState,
+        isReminderScheduled = isReminderScheduled,
+        showScheduleReminderDialog = showScheduleReminderDialog,
         snackbarHostState = snackbarHostState,
         onBackClick = onBackClick,
         onEditFichaClick = { onEditFichaClick(viewModel.fichaId) },
@@ -147,18 +208,40 @@ fun FichaDetailRoute(
             }
         },
         onDismissExportedPdf = viewModel::onDismissExportedPdf,
+        onOpenScheduleReminderClick = {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS,
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else if (!ReminderNotificationHelper.canPostNotifications(context)) {
+                showNotificationsDisabledSnackbar()
+            } else {
+                showScheduleReminderDialog = true
+            }
+        },
+        onDismissScheduleReminderDialog = { showScheduleReminderDialog = false },
+        onScheduleReminderConfirm = { option, note ->
+            showScheduleReminderDialog = false
+            viewModel.scheduleReminder(option, note)
+        },
+        onCancelReminderClick = viewModel::cancelReminder,
         modifier = modifier,
     )
 }
 
 /**
- * Pantalla stateless de detalle de ficha con su historial cronológico, fotos y exportación PDF.
+ * Pantalla stateless de detalle de ficha con su historial cronológico, fotos, PDF y recordatorios.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FichaDetailScreen(
     uiState: FichaDetailUiState,
     pdfExportState: PdfExportUiState,
+    isReminderScheduled: Boolean,
+    showScheduleReminderDialog: Boolean,
     snackbarHostState: SnackbarHostState,
     onBackClick: () -> Unit,
     onEditFichaClick: () -> Unit,
@@ -171,6 +254,10 @@ fun FichaDetailScreen(
     onShareExportedPdf: (PdfExportResult) -> Unit,
     onViewExportedPdf: (PdfExportResult) -> Unit,
     onDismissExportedPdf: () -> Unit,
+    onOpenScheduleReminderClick: () -> Unit,
+    onDismissScheduleReminderDialog: () -> Unit,
+    onScheduleReminderConfirm: (ReminderDelayOption, String) -> Unit,
+    onCancelReminderClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var showDeleteFichaDialog by rememberSaveable { mutableStateOf(false) }
@@ -293,7 +380,12 @@ fun FichaDetailScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         item(key = "ficha_header") {
-                            FichaHeaderCard(detail = detail)
+                            FichaHeaderCard(
+                                detail = detail,
+                                isReminderScheduled = isReminderScheduled,
+                                onOpenScheduleReminderClick = onOpenScheduleReminderClick,
+                                onCancelReminderClick = onCancelReminderClick,
+                            )
                         }
 
                         item(key = "registros_section_title") {
@@ -390,6 +482,14 @@ fun FichaDetailScreen(
         )
     }
 
+    if (showScheduleReminderDialog && successState != null) {
+        ScheduleReminderDialog(
+            fichaTitle = successState.detail.ficha.title,
+            onDismiss = onDismissScheduleReminderDialog,
+            onConfirm = onScheduleReminderConfirm,
+        )
+    }
+
     pdfExportState.exportedPdf?.let { exported ->
         AlertDialog(
             onDismissRequest = onDismissExportedPdf,
@@ -444,6 +544,9 @@ fun FichaDetailScreen(
 @Composable
 private fun FichaHeaderCard(
     detail: FichaDetail,
+    isReminderScheduled: Boolean,
+    onOpenScheduleReminderClick: () -> Unit,
+    onCancelReminderClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Card(
@@ -456,7 +559,7 @@ private fun FichaHeaderCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
                 text = detail.ficha.title,
@@ -506,8 +609,141 @@ private fun FichaHeaderCard(
                     }
                 }
             }
+
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.15f),
+            )
+
+            if (isReminderScheduled) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Notifications,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            text = "Recordatorio activo",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    Row {
+                        TextButton(onClick = onOpenScheduleReminderClick) {
+                            Text(text = "Cambiar")
+                        }
+                        TextButton(onClick = onCancelReminderClick) {
+                            Text(
+                                text = "Cancelar",
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                }
+            } else {
+                OutlinedButton(
+                    onClick = onOpenScheduleReminderClick,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Notifications,
+                        contentDescription = null,
+                        modifier = Modifier
+                            .padding(end = 8.dp)
+                            .size(18.dp),
+                    )
+                    Text(text = "Programar recordatorio")
+                }
+            }
         }
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ScheduleReminderDialog(
+    fichaTitle: String,
+    onDismiss: () -> Unit,
+    onConfirm: (ReminderDelayOption, String) -> Unit,
+) {
+    var selectedOption by rememberSaveable { mutableStateOf(ReminderDelayOption.TEN_SECONDS) }
+    var note by rememberSaveable { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(text = "Programar recordatorio") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = "Recibirás una notificación local para \"$fichaTitle\".",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    ReminderDelayOption.entries.forEach { option ->
+                        val isSelected = selectedOption == option
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = { selectedOption = option },
+                            label = { Text(text = option.label) },
+                            leadingIcon = if (isSelected) {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(text = "Nota del recordatorio (opcional)") },
+                    placeholder = { Text(text = "Ej. Verificar comprobante de pago") },
+                    minLines = 2,
+                    maxLines = 3,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Sentences,
+                    ),
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onConfirm(selectedOption, note) }) {
+                Text(text = "Programar")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = "Cancelar")
+            }
+        },
+    )
 }
 
 @Composable
@@ -675,6 +911,8 @@ private fun FichaDetailSuccessPreview() {
                 ),
             ),
             pdfExportState = PdfExportUiState(),
+            isReminderScheduled = true,
+            showScheduleReminderDialog = false,
             snackbarHostState = SnackbarHostState(),
             onBackClick = {},
             onEditFichaClick = {},
@@ -687,6 +925,10 @@ private fun FichaDetailSuccessPreview() {
             onShareExportedPdf = {},
             onViewExportedPdf = {},
             onDismissExportedPdf = {},
+            onOpenScheduleReminderClick = {},
+            onDismissScheduleReminderDialog = {},
+            onScheduleReminderConfirm = { _, _ -> },
+            onCancelReminderClick = {},
         )
     }
 }

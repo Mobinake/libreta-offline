@@ -1,6 +1,7 @@
 package com.tufdora.libretaoffline.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -18,7 +19,19 @@ import com.tufdora.libretaoffline.ui.registroform.RegistroFormRoute
 fun LibretaNavHost(
     modifier: Modifier = Modifier,
     navController: NavHostController = rememberNavController(),
+    pendingFichaId: Long? = null,
+    onConsumePendingFichaId: () -> Unit = {},
 ) {
+    LaunchedEffect(pendingFichaId) {
+        val targetId = pendingFichaId
+        if (targetId != null && targetId > 0L) {
+            navController.navigate(FichaDetailDestination(targetId)) {
+                launchSingleTop = true
+            }
+            onConsumePendingFichaId()
+        }
+    }
+
     NavHost(
         navController = navController,
         startDestination = FichasListDestination,
