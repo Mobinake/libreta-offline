@@ -7,8 +7,10 @@ import com.tufdora.libretaoffline.data.LibretaRepository
 import com.tufdora.libretaoffline.data.media.PhotoStorage
 import com.tufdora.libretaoffline.data.pdf.PdfExportResult
 import com.tufdora.libretaoffline.data.pdf.PdfExporter
+import com.tufdora.libretaoffline.data.reminder.ReminderScheduler
 import com.tufdora.libretaoffline.model.FichaDetail
 import com.tufdora.libretaoffline.navigation.NO_ID
+import com.tufdora.libretaoffline.util.ReminderDelayOption
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -43,13 +45,15 @@ data class PdfExportUiState(
 )
 
 /**
- * ViewModel de detalle de ficha que observa la relación 1:N, resuelve fotos y exporta PDFs.
+ * ViewModel de detalle de ficha que observa la relación 1:N, resuelve fotos, exporta PDFs
+ * y gestiona recordatorios programados vía [ReminderScheduler].
  */
 @HiltViewModel
 class FichaDetailViewModel @Inject constructor(
     private val repository: LibretaRepository,
     private val photoStorage: PhotoStorage,
     private val pdfExporter: PdfExporter,
+    private val reminderScheduler: ReminderScheduler,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -60,6 +64,19 @@ class FichaDetailViewModel @Inject constructor(
 
     private val _pdfExportState = MutableStateFlow(PdfExportUiState())
     val pdfExportState: StateFlow<PdfExportUiState> = _pdfExportState.asStateFlow()
+
+    private val _reminderMessage = MutableStateFlow<String?>(null)
+    val reminderMessage: StateFlow<String?> = _reminderMessage.asStateFlow()
+
+    val isReminderScheduled: StateFlow<Boolean> = if (fichaId == NO_ID) {
+        flowOf(false)
+    } else {
+        reminderScheduler.observeFichaReminder(fichaId)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = false,
+    )
 
     val uiState: StateFlow<FichaDetailUiState> = if (fichaId == NO_ID) {
         flowOf(FichaDetailUiState.NotFound)
@@ -91,6 +108,7 @@ class FichaDetailViewModel @Inject constructor(
     fun deleteFicha() {
         if (fichaId == NO_ID) return
         viewModelScope.launch {
+            reminderScheduler.cancelFichaReminder(fichaId)
             repository.deleteFicha(fichaId)
             _isFichaDeleted.value = true
         }
@@ -100,6 +118,27 @@ class FichaDetailViewModel @Inject constructor(
         viewModelScope.launch {
             repository.deleteRegistro(registroId)
         }
+    }
+
+    fun scheduleReminder(option: ReminderDelayOption, note: String) {
+        val detail = (uiState.value as? FichaDetailUiState.Success)?.detail ?: return
+        reminderScheduler.scheduleFichaReminder(
+            fichaId = fichaId,
+            fichaTitle = detail.ficha.title,
+            delaySeconds = option.delaySeconds,
+            note = note,
+        )
+        _reminderMessage.value = "Recordatorio programado (${option.label.lowercase()})."
+    }
+
+    fun cancelReminder() {
+        if (fichaId == NO_ID) return
+        reminderScheduler.cancelFichaReminder(fichaId)
+        _reminderMessage.value = "Recordatorio cancelado."
+    }
+
+    fun onConsumeReminderMessage() {
+        _reminderMessage.value = null
     }
 
     fun onExportFichaPdfClick() {
