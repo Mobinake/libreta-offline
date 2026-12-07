@@ -36,6 +36,7 @@ interface FichaDao {
                   AND (
                       rc.title LIKE '%' || :escapedQuery || '%' ESCAPE '\'
                       OR rc.observation LIKE '%' || :escapedQuery || '%' ESCAPE '\'
+                      OR rc.category LIKE '%' || :escapedQuery || '%' ESCAPE '\'
                   )
             )
         )

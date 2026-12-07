@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import com.tufdora.libretaoffline.data.local.FichaDao
 import com.tufdora.libretaoffline.data.local.LibretaDatabase
+import com.tufdora.libretaoffline.data.local.LibretaDatabaseMigrations
 import com.tufdora.libretaoffline.data.local.RegistroDao
 import dagger.Module
 import dagger.Provides
@@ -27,7 +28,9 @@ object DatabaseModule {
         context,
         LibretaDatabase::class.java,
         "libreta_offline.db",
-    ).build()
+    )
+        .addMigrations(LibretaDatabaseMigrations.MIGRATION_1_2)
+        .build()
 
     @Provides
     fun provideFichaDao(database: LibretaDatabase): FichaDao = database.fichaDao()

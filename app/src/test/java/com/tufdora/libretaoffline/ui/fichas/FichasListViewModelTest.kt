@@ -27,8 +27,8 @@ class FichasListViewModelTest {
     )
 
     private val sampleRegistros = listOf(
-        Registro(10L, 1L, "Expensas diciembre", 45_000_00L, "Pagado", null, 2_000L, 2_000L),
-        Registro(11L, 2L, "Tornillos", 3_500_00L, "Ferretería central", null, 1_500L, 1_500L),
+        Registro(10L, 1L, "Expensas diciembre", 45_000_00L, "Pagado", null, 2_000L, 2_000L, "Pago"),
+        Registro(11L, 2L, "Tornillos", 3_500_00L, "Ferretería central", null, 1_500L, 1_500L, "Mantenimiento"),
     )
 
     @Test
@@ -44,6 +44,9 @@ class FichasListViewModelTest {
         assertEquals(45_000_00L, viewModel.uiState.value.summaries.first().totalAmountCents)
 
         viewModel.onQueryChange("ferretería")
+        assertEquals(listOf(2L), viewModel.uiState.value.summaries.map { it.id })
+
+        viewModel.onQueryChange("Mantenimiento")
         assertEquals(listOf(2L), viewModel.uiState.value.summaries.map { it.id })
 
         viewModel.onClearQuery()

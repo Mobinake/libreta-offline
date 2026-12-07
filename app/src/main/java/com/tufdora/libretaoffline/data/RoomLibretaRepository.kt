@@ -12,6 +12,7 @@ import com.tufdora.libretaoffline.model.Ficha
 import com.tufdora.libretaoffline.model.FichaDetail
 import com.tufdora.libretaoffline.model.FichaSummary
 import com.tufdora.libretaoffline.model.Registro
+import com.tufdora.libretaoffline.model.RegistroCategory
 import com.tufdora.libretaoffline.util.SqlLikeEscaper
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -107,12 +108,14 @@ class RoomLibretaRepository @Inject constructor(
         observation: String,
         occurredAtEpochMillis: Long,
         photoPath: String?,
+        category: String,
     ): Long {
         var replacedPhotoPath: String? = null
         val savedId = database.withTransaction {
             val now = System.currentTimeMillis()
             val cleanTitle = title.trim()
             val cleanObservation = observation.trim()
+            val cleanCategory = category.trim().ifEmpty { RegistroCategory.DEFAULT_LABEL }
 
             if (fichaDao.getById(fichaId) == null) {
                 throw NoSuchElementException("Ficha no encontrada: $fichaId")
@@ -128,6 +131,7 @@ class RoomLibretaRepository @Inject constructor(
                         photoPath = photoPath,
                         occurredAtEpochMillis = occurredAtEpochMillis,
                         createdAtEpochMillis = now,
+                        category = cleanCategory,
                     ),
                 )
                 fichaDao.touchUpdatedAt(fichaId, now)
@@ -146,6 +150,7 @@ class RoomLibretaRepository @Inject constructor(
                     observation = cleanObservation,
                     photoPath = photoPath,
                     occurredAtEpochMillis = occurredAtEpochMillis,
+                    category = cleanCategory,
                 ),
             )
             fichaDao.touchUpdatedAt(existing.fichaId, now)

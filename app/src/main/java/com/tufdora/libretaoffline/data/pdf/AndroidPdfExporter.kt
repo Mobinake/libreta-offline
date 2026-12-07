@@ -55,6 +55,7 @@ class AndroidPdfExporter @Inject constructor(
             writer.drawHeader(model.headerTitle, model.fichaTitle, model.fichaSubtitle)
             writer.drawDivider()
             writer.drawSectionTitle(model.registroTitle)
+            writer.drawBody("Categoría: ${model.category}")
             writer.drawBody("Fecha y hora: ${model.occurredAtFormatted}")
             model.amountFormatted?.let { formatted ->
                 writer.drawHighlight("Importe: $formatted")
@@ -117,6 +118,7 @@ class AndroidPdfExporter @Inject constructor(
                     writer.ensureSpace(72f)
                     writer.drawSectionTitle("${index + 1}. ${entry.title}")
                     val meta = buildString {
+                        append("[${entry.category}]  •  ")
                         append(entry.occurredAtFormatted)
                         entry.amountFormatted?.let { append("  •  $it") }
                         if (entry.hasPhoto) append("  •  [Foto adjunta]")

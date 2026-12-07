@@ -1,6 +1,26 @@
 package com.tufdora.libretaoffline.model
 
 /**
+ * Categorías predefinidas para clasificar registros dentro de una ficha.
+ */
+enum class RegistroCategory(val label: String) {
+    GENERAL("General"),
+    PAGO("Pago"),
+    COMPROBANTE("Comprobante"),
+    MANTENIMIENTO("Mantenimiento"),
+    NOTA("Nota");
+
+    companion object {
+        const val DEFAULT_LABEL: String = "General"
+
+        fun fromLabel(raw: String?): RegistroCategory {
+            val clean = raw?.trim()
+            return entries.firstOrNull { it.label.equals(clean, ignoreCase = true) } ?: GENERAL
+        }
+    }
+}
+
+/**
  * Ficha principal de la libreta (entidad padre en la relación 1:N).
  */
 data class Ficha(
@@ -36,6 +56,7 @@ data class Registro(
     val photoPath: String?,
     val occurredAtEpochMillis: Long,
     val createdAtEpochMillis: Long,
+    val category: String = RegistroCategory.DEFAULT_LABEL,
 )
 
 /**

@@ -15,6 +15,7 @@ data class RegistroPdfDocumentModel(
     val fichaTitle: String,
     val fichaSubtitle: String,
     val registroTitle: String,
+    val category: String,
     val occurredAtFormatted: String,
     val amountFormatted: String?,
     val observation: String,
@@ -26,6 +27,7 @@ data class RegistroPdfDocumentModel(
  */
 data class FichaPdfEntry(
     val title: String,
+    val category: String,
     val occurredAtFormatted: String,
     val amountFormatted: String?,
     val observation: String,
@@ -65,6 +67,7 @@ object PdfContentBuilder {
             fichaTitle = ficha.title,
             fichaSubtitle = ficha.subtitle,
             registroTitle = registro.title,
+            category = registro.category,
             occurredAtFormatted = LibretaDateTime.formatDateTime(
                 epochMillis = registro.occurredAtEpochMillis,
                 zoneId = zoneId,
@@ -102,6 +105,7 @@ object PdfContentBuilder {
             entries = detail.registros.map { registro ->
                 FichaPdfEntry(
                     title = registro.title,
+                    category = registro.category,
                     occurredAtFormatted = LibretaDateTime.formatDateTime(
                         epochMillis = registro.occurredAtEpochMillis,
                         zoneId = zoneId,
