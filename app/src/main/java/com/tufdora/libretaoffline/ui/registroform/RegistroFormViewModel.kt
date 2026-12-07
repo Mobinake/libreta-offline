@@ -1,0 +1,357 @@
+package com.tufdora.libretaoffline.ui.registroform
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.tufdora.libretaoffline.data.LibretaRepository
+import com.tufdora.libretaoffline.navigation.NO_ID
+import com.tufdora.libretaoffline.util.AmountParseResult
+import com.tufdora.libretaoffline.util.LibretaDateTime
+import com.tufdora.libretaoffline.util.MoneyFormatter
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/**
+ * Estado de UI inmutable del formulario reutilizable de alta/edición de registro.
+ */
+data class RegistroFormUiState(
+    val isEditing: Boolean = false,
+    val isLoading: Boolean = true,
+    val isTargetMissing: Boolean = false,
+    val title: String = "",
+    val amountInput: String = "",
+    val observation: String = "",
+    val occurredAtEpochMillis: Long = 0L,
+    val dateDisplay: String = "",
+    val timeDisplay: String = "",
+    val selectedDateUtcMillis: Long = 0L,
+    val selectedHour: Int = 10,
+    val selectedMinute: Int = 0,
+    val photoPath: String? = null,
+    val titleError: String? = null,
+    val amountError: String? = null,
+    val isFormValid: Boolean = false,
+    val isSaving: Boolean = false,
+    val isSaved: Boolean = false,
+    val errorMessage: String? = null,
+)
+
+/**
+ * ViewModel del formulario de registro hijo con borrador completo en [SavedStateHandle].
+ */
+@HiltViewModel
+class RegistroFormViewModel @Inject constructor(
+    private val repository: LibretaRepository,
+    private val savedStateHandle: SavedStateHandle,
+) : ViewModel() {
+
+    val fichaId: Long = savedStateHandle.get<Long>(ARG_FICHA_ID) ?: NO_ID
+    val registroId: Long = savedStateHandle.get<Long>(ARG_REGISTRO_ID) ?: NO_ID
+    private val isEditing: Boolean = registroId != NO_ID
+
+    private var titleTouched: Boolean = false
+    private var amountTouched: Boolean = false
+
+    private val _uiState = MutableStateFlow(
+        RegistroFormUiState(
+            isEditing = isEditing,
+            isLoading = true,
+        ),
+    )
+    val uiState: StateFlow<RegistroFormUiState> = _uiState.asStateFlow()
+
+    init {
+        initializeDraft()
+    }
+
+    private fun initializeDraft() {
+        if (fichaId == NO_ID) {
+            _uiState.update { it.copy(isLoading = false, isTargetMissing = true) }
+            return
+        }
+
+        val alreadyInitialized = savedStateHandle.get<Boolean>(KEY_DRAFT_INITIALIZED) == true
+        if (alreadyInitialized) {
+            val draftTitle = savedStateHandle.get<String>(KEY_DRAFT_TITLE).orEmpty()
+            val draftAmount = savedStateHandle.get<String>(KEY_DRAFT_AMOUNT).orEmpty()
+            val draftObservation = savedStateHandle.get<String>(KEY_DRAFT_OBSERVATION).orEmpty()
+            val draftOccurredAt = savedStateHandle.get<Long>(KEY_DRAFT_OCCURRED_AT)
+                ?: System.currentTimeMillis()
+            val draftPhotoPath = savedStateHandle.get<String>(KEY_DRAFT_PHOTO_PATH)
+
+            _uiState.update {
+                buildState(
+                    base = it,
+                    title = draftTitle,
+                    amountInput = draftAmount,
+                    observation = draftObservation,
+                    occurredAtEpochMillis = draftOccurredAt,
+                    photoPath = draftPhotoPath,
+                    isLoading = false,
+                )
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            if (!isEditing) {
+                val parent = repository.getFicha(fichaId)
+                if (parent == null) {
+                    _uiState.update { it.copy(isLoading = false, isTargetMissing = true) }
+                    return@launch
+                }
+
+                val now = System.currentTimeMillis()
+                persistDraftToSavedState(
+                    title = "",
+                    amountInput = "",
+                    observation = "",
+                    occurredAtEpochMillis = now,
+                    photoPath = null,
+                )
+                _uiState.update {
+                    buildState(
+                        base = it,
+                        title = "",
+                        amountInput = "",
+                        observation = "",
+                        occurredAtEpochMillis = now,
+                        photoPath = null,
+                        isLoading = false,
+                    )
+                }
+            } else {
+                val existing = repository.getRegistro(registroId)
+                if (existing == null || existing.fichaId != fichaId) {
+                    _uiState.update { it.copy(isLoading = false, isTargetMissing = true) }
+                    return@launch
+                }
+
+                val initialAmount = existing.amountCents
+                    ?.let(MoneyFormatter::formatCentsForInput)
+                    .orEmpty()
+                persistDraftToSavedState(
+                    title = existing.title,
+                    amountInput = initialAmount,
+                    observation = existing.observation,
+                    occurredAtEpochMillis = existing.occurredAtEpochMillis,
+                    photoPath = existing.photoPath,
+                )
+                _uiState.update {
+                    buildState(
+                        base = it,
+                        title = existing.title,
+                        amountInput = initialAmount,
+                        observation = existing.observation,
+                        occurredAtEpochMillis = existing.occurredAtEpochMillis,
+                        photoPath = existing.photoPath,
+                        isLoading = false,
+                    )
+                }
+            }
+        }
+    }
+
+    fun onTitleChange(newTitle: String) {
+        titleTouched = true
+        savedStateHandle[KEY_DRAFT_TITLE] = newTitle
+        _uiState.update {
+            buildState(
+                base = it.copy(errorMessage = null),
+                title = newTitle,
+                amountInput = it.amountInput,
+                observation = it.observation,
+                occurredAtEpochMillis = it.occurredAtEpochMillis,
+                photoPath = it.photoPath,
+            )
+        }
+    }
+
+    fun onAmountChange(newAmount: String) {
+        amountTouched = true
+        savedStateHandle[KEY_DRAFT_AMOUNT] = newAmount
+        _uiState.update {
+            buildState(
+                base = it.copy(errorMessage = null),
+                title = it.title,
+                amountInput = newAmount,
+                observation = it.observation,
+                occurredAtEpochMillis = it.occurredAtEpochMillis,
+                photoPath = it.photoPath,
+            )
+        }
+    }
+
+    fun onObservationChange(newObservation: String) {
+        savedStateHandle[KEY_DRAFT_OBSERVATION] = newObservation
+        _uiState.update {
+            buildState(
+                base = it.copy(errorMessage = null),
+                title = it.title,
+                amountInput = it.amountInput,
+                observation = newObservation,
+                occurredAtEpochMillis = it.occurredAtEpochMillis,
+                photoPath = it.photoPath,
+            )
+        }
+    }
+
+    fun onDateSelected(utcDateMillis: Long) {
+        val current = _uiState.value
+        val (hour, minute) = LibretaDateTime.extractHourMinute(current.occurredAtEpochMillis)
+        val updatedMillis = LibretaDateTime.combineUtcDateAndTime(utcDateMillis, hour, minute)
+        savedStateHandle[KEY_DRAFT_OCCURRED_AT] = updatedMillis
+        _uiState.update {
+            buildState(
+                base = it.copy(errorMessage = null),
+                title = it.title,
+                amountInput = it.amountInput,
+                observation = it.observation,
+                occurredAtEpochMillis = updatedMillis,
+                photoPath = it.photoPath,
+            )
+        }
+    }
+
+    fun onTimeSelected(hour: Int, minute: Int) {
+        val current = _uiState.value
+        val utcDateMillis = LibretaDateTime.toUtcDatePickerMillis(current.occurredAtEpochMillis)
+        val updatedMillis = LibretaDateTime.combineUtcDateAndTime(utcDateMillis, hour, minute)
+        savedStateHandle[KEY_DRAFT_OCCURRED_AT] = updatedMillis
+        _uiState.update {
+            buildState(
+                base = it.copy(errorMessage = null),
+                title = it.title,
+                amountInput = it.amountInput,
+                observation = it.observation,
+                occurredAtEpochMillis = updatedMillis,
+                photoPath = it.photoPath,
+            )
+        }
+    }
+
+    fun onSaveClick() {
+        val snapshot = _uiState.value
+        if (snapshot.isSaving || snapshot.isSaved || snapshot.isTargetMissing) return
+
+        titleTouched = true
+        amountTouched = true
+        val validated = buildState(
+            base = snapshot,
+            title = snapshot.title,
+            amountInput = snapshot.amountInput,
+            observation = snapshot.observation,
+            occurredAtEpochMillis = snapshot.occurredAtEpochMillis,
+            photoPath = snapshot.photoPath,
+        )
+        if (!validated.isFormValid) {
+            _uiState.value = validated
+            return
+        }
+
+        val amountCents = when (val parsed = MoneyFormatter.parseToCents(validated.amountInput)) {
+            AmountParseResult.Empty -> null
+            is AmountParseResult.Valid -> parsed.cents
+            AmountParseResult.Invalid -> return
+        }
+
+        _uiState.value = validated.copy(isSaving = true, errorMessage = null)
+        viewModelScope.launch {
+            try {
+                repository.saveRegistro(
+                    registroId = if (isEditing) registroId else null,
+                    fichaId = fichaId,
+                    title = validated.title,
+                    amountCents = amountCents,
+                    observation = validated.observation,
+                    occurredAtEpochMillis = validated.occurredAtEpochMillis,
+                    photoPath = validated.photoPath,
+                )
+                _uiState.update { it.copy(isSaving = false, isSaved = true) }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isSaving = false,
+                        errorMessage = e.message ?: "No se pudo guardar el registro",
+                    )
+                }
+            }
+        }
+    }
+
+    private fun persistDraftToSavedState(
+        title: String,
+        amountInput: String,
+        observation: String,
+        occurredAtEpochMillis: Long,
+        photoPath: String?,
+    ) {
+        savedStateHandle[KEY_DRAFT_TITLE] = title
+        savedStateHandle[KEY_DRAFT_AMOUNT] = amountInput
+        savedStateHandle[KEY_DRAFT_OBSERVATION] = observation
+        savedStateHandle[KEY_DRAFT_OCCURRED_AT] = occurredAtEpochMillis
+        savedStateHandle[KEY_DRAFT_PHOTO_PATH] = photoPath
+        savedStateHandle[KEY_DRAFT_INITIALIZED] = true
+    }
+
+    private fun buildState(
+        base: RegistroFormUiState,
+        title: String,
+        amountInput: String,
+        observation: String,
+        occurredAtEpochMillis: Long,
+        photoPath: String?,
+        isLoading: Boolean = base.isLoading,
+    ): RegistroFormUiState {
+        val isTitleValid = title.trim().length >= MIN_TITLE_LENGTH
+        val titleError = if (titleTouched && !isTitleValid) {
+            "Ingresá un concepto de al menos $MIN_TITLE_LENGTH caracteres"
+        } else {
+            null
+        }
+
+        val amountResult = MoneyFormatter.parseToCents(amountInput)
+        val isAmountValid = amountResult !is AmountParseResult.Invalid
+        val amountError = if (amountTouched && !isAmountValid) {
+            "Ingresá un monto válido (ej. 1500 o 1500,50)"
+        } else {
+            null
+        }
+
+        val (hour, minute) = LibretaDateTime.extractHourMinute(occurredAtEpochMillis)
+
+        return base.copy(
+            isLoading = isLoading,
+            title = title,
+            amountInput = amountInput,
+            observation = observation,
+            occurredAtEpochMillis = occurredAtEpochMillis,
+            dateDisplay = LibretaDateTime.formatDate(occurredAtEpochMillis),
+            timeDisplay = LibretaDateTime.formatTime(occurredAtEpochMillis),
+            selectedDateUtcMillis = LibretaDateTime.toUtcDatePickerMillis(occurredAtEpochMillis),
+            selectedHour = hour,
+            selectedMinute = minute,
+            photoPath = photoPath,
+            titleError = titleError,
+            amountError = amountError,
+            isFormValid = isTitleValid && isAmountValid,
+        )
+    }
+
+    companion object {
+        const val ARG_FICHA_ID = "fichaId"
+        const val ARG_REGISTRO_ID = "registroId"
+        const val KEY_DRAFT_TITLE = "draft_registro_title"
+        const val KEY_DRAFT_AMOUNT = "draft_registro_amount"
+        const val KEY_DRAFT_OBSERVATION = "draft_registro_observation"
+        const val KEY_DRAFT_OCCURRED_AT = "draft_registro_occurred_at"
+        const val KEY_DRAFT_PHOTO_PATH = "draft_registro_photo_path"
+        const val KEY_DRAFT_INITIALIZED = "draft_registro_initialized"
+        private const val MIN_TITLE_LENGTH = 2
+    }
+}
