@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tufdora.libretaoffline.data.LibretaRepository
+import com.tufdora.libretaoffline.data.media.PhotoStorage
 import com.tufdora.libretaoffline.navigation.NO_ID
 import com.tufdora.libretaoffline.util.AmountParseResult
 import com.tufdora.libretaoffline.util.LibretaDateTime
@@ -33,6 +34,9 @@ data class RegistroFormUiState(
     val selectedHour: Int = 10,
     val selectedMinute: Int = 0,
     val photoPath: String? = null,
+    val photoFilePath: String? = null,
+    val isImportingPhoto: Boolean = false,
+    val photoError: String? = null,
     val titleError: String? = null,
     val amountError: String? = null,
     val isFormValid: Boolean = false,
@@ -42,11 +46,12 @@ data class RegistroFormUiState(
 )
 
 /**
- * ViewModel del formulario de registro hijo con borrador completo en [SavedStateHandle].
+ * ViewModel del formulario de registro hijo con borrador y foto temporal en [SavedStateHandle].
  */
 @HiltViewModel
 class RegistroFormViewModel @Inject constructor(
     private val repository: LibretaRepository,
+    private val photoStorage: PhotoStorage,
     private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -113,6 +118,7 @@ class RegistroFormViewModel @Inject constructor(
                     observation = "",
                     occurredAtEpochMillis = now,
                     photoPath = null,
+                    originalPhotoPath = null,
                 )
                 _uiState.update {
                     buildState(
@@ -141,6 +147,7 @@ class RegistroFormViewModel @Inject constructor(
                     observation = existing.observation,
                     occurredAtEpochMillis = existing.occurredAtEpochMillis,
                     photoPath = existing.photoPath,
+                    originalPhotoPath = existing.photoPath,
                 )
                 _uiState.update {
                     buildState(
@@ -235,9 +242,80 @@ class RegistroFormViewModel @Inject constructor(
         }
     }
 
+    fun onGalleryPhotoPicked(uriString: String?) {
+        if (uriString.isNullOrBlank()) return
+        if (_uiState.value.isImportingPhoto) return
+
+        _uiState.update { it.copy(isImportingPhoto = true, photoError = null) }
+        viewModelScope.launch {
+            try {
+                val importedPath = photoStorage.importFromContentUri(uriString)
+                replaceDraftPhoto(importedPath)
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isImportingPhoto = false,
+                        photoError = e.message ?: "No se pudo copiar la foto seleccionada.",
+                    )
+                }
+            }
+        }
+    }
+
+    fun prepareCameraCapture(): String? {
+        cleanupPendingCameraFile()
+        return try {
+            val target = photoStorage.createCameraCaptureTarget()
+            savedStateHandle[KEY_PENDING_CAMERA_PATH] = target.relativePath
+            _uiState.update { it.copy(photoError = null) }
+            target.contentUriString
+        } catch (_: Exception) {
+            _uiState.update { it.copy(photoError = "No se pudo preparar la captura de cámara.") }
+            null
+        }
+    }
+
+    fun onCameraCaptureResult(success: Boolean) {
+        val pendingPath = savedStateHandle.get<String>(KEY_PENDING_CAMERA_PATH)
+        savedStateHandle[KEY_PENDING_CAMERA_PATH] = null
+        if (pendingPath.isNullOrBlank()) return
+
+        if (success && photoStorage.resolveFile(pendingPath) != null) {
+            replaceDraftPhoto(pendingPath)
+        } else {
+            photoStorage.deletePhoto(pendingPath)
+            if (success) {
+                _uiState.update { it.copy(photoError = "La foto capturada está vacía.") }
+            }
+        }
+    }
+
+    fun onCameraLaunchFailed() {
+        cleanupPendingCameraFile()
+        _uiState.update { it.copy(photoError = "No encontramos una app de cámara disponible.") }
+    }
+
+    fun onRemovePhotoClick() {
+        val currentPath = _uiState.value.photoPath
+        val originalPath = savedStateHandle.get<String>(KEY_ORIGINAL_PHOTO_PATH)
+        if (currentPath != null && currentPath != originalPath) {
+            photoStorage.deletePhoto(currentPath)
+        }
+        savedStateHandle[KEY_DRAFT_PHOTO_PATH] = null
+        _uiState.update {
+            it.copy(
+                photoPath = null,
+                photoFilePath = null,
+                photoError = null,
+            )
+        }
+    }
+
     fun onSaveClick() {
         val snapshot = _uiState.value
-        if (snapshot.isSaving || snapshot.isSaved || snapshot.isTargetMissing) return
+        if (snapshot.isSaving || snapshot.isSaved || snapshot.isTargetMissing || snapshot.isImportingPhoto) {
+            return
+        }
 
         titleTouched = true
         amountTouched = true
@@ -284,18 +362,61 @@ class RegistroFormViewModel @Inject constructor(
         }
     }
 
+    override fun onCleared() {
+        super.onCleared()
+        if (!_uiState.value.isSaved) {
+            cleanupPendingCameraFile()
+            val currentPath = _uiState.value.photoPath
+            val originalPath = savedStateHandle.get<String>(KEY_ORIGINAL_PHOTO_PATH)
+            if (currentPath != null && currentPath != originalPath) {
+                photoStorage.deletePhoto(currentPath)
+            }
+        }
+    }
+
+    private fun replaceDraftPhoto(newRelativePath: String) {
+        val previousPath = _uiState.value.photoPath
+        val originalPath = savedStateHandle.get<String>(KEY_ORIGINAL_PHOTO_PATH)
+        if (previousPath != null && previousPath != originalPath && previousPath != newRelativePath) {
+            photoStorage.deletePhoto(previousPath)
+        }
+        savedStateHandle[KEY_DRAFT_PHOTO_PATH] = newRelativePath
+        val resolvedFilePath = photoStorage.resolveFile(newRelativePath)?.absolutePath
+        _uiState.update {
+            it.copy(
+                photoPath = newRelativePath,
+                photoFilePath = resolvedFilePath,
+                isImportingPhoto = false,
+                photoError = null,
+            )
+        }
+    }
+
+    private fun cleanupPendingCameraFile() {
+        val pendingPath = savedStateHandle.get<String>(KEY_PENDING_CAMERA_PATH)
+        savedStateHandle[KEY_PENDING_CAMERA_PATH] = null
+        if (pendingPath.isNullOrBlank()) return
+        val currentDraft = _uiState.value.photoPath
+        val originalPath = savedStateHandle.get<String>(KEY_ORIGINAL_PHOTO_PATH)
+        if (pendingPath != currentDraft && pendingPath != originalPath) {
+            photoStorage.deletePhoto(pendingPath)
+        }
+    }
+
     private fun persistDraftToSavedState(
         title: String,
         amountInput: String,
         observation: String,
         occurredAtEpochMillis: Long,
         photoPath: String?,
+        originalPhotoPath: String?,
     ) {
         savedStateHandle[KEY_DRAFT_TITLE] = title
         savedStateHandle[KEY_DRAFT_AMOUNT] = amountInput
         savedStateHandle[KEY_DRAFT_OBSERVATION] = observation
         savedStateHandle[KEY_DRAFT_OCCURRED_AT] = occurredAtEpochMillis
         savedStateHandle[KEY_DRAFT_PHOTO_PATH] = photoPath
+        savedStateHandle[KEY_ORIGINAL_PHOTO_PATH] = originalPhotoPath
         savedStateHandle[KEY_DRAFT_INITIALIZED] = true
     }
 
@@ -324,6 +445,7 @@ class RegistroFormViewModel @Inject constructor(
         }
 
         val (hour, minute) = LibretaDateTime.extractHourMinute(occurredAtEpochMillis)
+        val resolvedFilePath = photoPath?.let { photoStorage.resolveFile(it)?.absolutePath }
 
         return base.copy(
             isLoading = isLoading,
@@ -337,6 +459,7 @@ class RegistroFormViewModel @Inject constructor(
             selectedHour = hour,
             selectedMinute = minute,
             photoPath = photoPath,
+            photoFilePath = resolvedFilePath,
             titleError = titleError,
             amountError = amountError,
             isFormValid = isTitleValid && isAmountValid,
@@ -351,6 +474,8 @@ class RegistroFormViewModel @Inject constructor(
         const val KEY_DRAFT_OBSERVATION = "draft_registro_observation"
         const val KEY_DRAFT_OCCURRED_AT = "draft_registro_occurred_at"
         const val KEY_DRAFT_PHOTO_PATH = "draft_registro_photo_path"
+        const val KEY_ORIGINAL_PHOTO_PATH = "draft_registro_original_photo_path"
+        const val KEY_PENDING_CAMERA_PATH = "draft_registro_pending_camera_path"
         const val KEY_DRAFT_INITIALIZED = "draft_registro_initialized"
         private const val MIN_TITLE_LENGTH = 2
     }

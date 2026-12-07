@@ -3,6 +3,7 @@ package com.tufdora.libretaoffline.ui.registroform
 import androidx.lifecycle.SavedStateHandle
 import com.tufdora.libretaoffline.MainDispatcherRule
 import com.tufdora.libretaoffline.data.FakeLibretaRepository
+import com.tufdora.libretaoffline.data.FakePhotoStorage
 import com.tufdora.libretaoffline.model.Ficha
 import com.tufdora.libretaoffline.model.Registro
 import kotlinx.coroutines.test.runTest
@@ -24,8 +25,10 @@ class RegistroFormViewModelTest {
         val repository = FakeLibretaRepository(
             initialFichas = listOf(Ficha(1L, "Depto 2B", "", 1_000L, 1_000L)),
         )
+        val photoStorage = FakePhotoStorage()
         val viewModel = RegistroFormViewModel(
             repository,
+            photoStorage,
             SavedStateHandle(mapOf(RegistroFormViewModel.ARG_FICHA_ID to 1L)),
         )
 
@@ -49,7 +52,7 @@ class RegistroFormViewModelTest {
     }
 
     @Test
-    fun editMode_preservesExistingPhotoPathAndUpdatesFields() = runTest {
+    fun editMode_preservesExistingPhotoPathAndAllowsRemovingOnSave() = runTest {
         val repository = FakeLibretaRepository(
             initialFichas = listOf(Ficha(1L, "Depto 2B", "", 1_000L, 1_000L)),
             initialRegistros = listOf(
@@ -65,8 +68,10 @@ class RegistroFormViewModelTest {
                 ),
             ),
         )
+        val photoStorage = FakePhotoStorage(initialFiles = setOf("photos/comprobante_9.jpg"))
         val viewModel = RegistroFormViewModel(
             repository,
+            photoStorage,
             SavedStateHandle(
                 mapOf(
                     RegistroFormViewModel.ARG_FICHA_ID to 1L,
@@ -77,14 +82,49 @@ class RegistroFormViewModelTest {
 
         assertEquals("500", viewModel.uiState.value.amountInput)
         assertEquals("photos/comprobante_9.jpg", viewModel.uiState.value.photoPath)
+        assertNotNull(viewModel.uiState.value.photoFilePath)
 
-        viewModel.onTitleChange("Recibo actualizado")
+        viewModel.onRemovePhotoClick()
+        assertNull(viewModel.uiState.value.photoPath)
+        assertTrue("photos/comprobante_9.jpg" in photoStorage.existingPaths)
+
+        viewModel.onTitleChange("Recibo sin foto")
         viewModel.onAmountChange("")
         viewModel.onSaveClick()
 
         val updated = repository.getRegistro(9L)
-        assertEquals("Recibo actualizado", updated?.title)
+        assertEquals("Recibo sin foto", updated?.title)
         assertNull(updated?.amountCents)
-        assertEquals("photos/comprobante_9.jpg", updated?.photoPath)
+        assertNull(updated?.photoPath)
+    }
+
+    @Test
+    fun galleryAndCamera_attachReplaceAndCleanupDraftPhotos() = runTest {
+        val repository = FakeLibretaRepository(
+            initialFichas = listOf(Ficha(1L, "Depto 2B", "", 1_000L, 1_000L)),
+        )
+        val photoStorage = FakePhotoStorage()
+        val savedStateHandle = SavedStateHandle(mapOf(RegistroFormViewModel.ARG_FICHA_ID to 1L))
+        val viewModel = RegistroFormViewModel(repository, photoStorage, savedStateHandle)
+
+        viewModel.onGalleryPhotoPicked("content://media/picker/1")
+        assertEquals("photos/imported_1.jpg", viewModel.uiState.value.photoPath)
+
+        val cameraUri = viewModel.prepareCameraCapture()
+        assertNotNull(cameraUri)
+        assertEquals(
+            "photos/cam_2.jpg",
+            savedStateHandle.get<String>(RegistroFormViewModel.KEY_PENDING_CAMERA_PATH),
+        )
+
+        viewModel.onCameraCaptureResult(success = true)
+        assertEquals("photos/cam_2.jpg", viewModel.uiState.value.photoPath)
+        assertTrue("photos/imported_1.jpg" in photoStorage.deletedPaths)
+
+        val cancelledUri = viewModel.prepareCameraCapture()
+        assertNotNull(cancelledUri)
+        viewModel.onCameraCaptureResult(success = false)
+        assertTrue("photos/cam_3.jpg" in photoStorage.deletedPaths)
+        assertEquals("photos/cam_2.jpg", viewModel.uiState.value.photoPath)
     }
 }

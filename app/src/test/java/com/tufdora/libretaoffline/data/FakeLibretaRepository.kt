@@ -170,7 +170,7 @@ class FakeLibretaRepository(
                             title = cleanTitle,
                             amountCents = amountCents,
                             observation = cleanObservation,
-                            photoPath = photoPath ?: existing.photoPath,
+                            photoPath = photoPath,
                             occurredAtEpochMillis = occurredAtEpochMillis,
                         )
                     } else {

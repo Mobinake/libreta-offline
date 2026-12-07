@@ -1,5 +1,10 @@
 package com.tufdora.libretaoffline.ui.registroform
 
+import android.content.ActivityNotFoundException
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
@@ -21,13 +26,17 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -46,6 +55,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -56,10 +67,12 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
 import com.tufdora.libretaoffline.ui.theme.LibretaOfflineTheme
+import java.io.File
 
 /**
- * Conector stateful que enlaza [RegistroFormViewModel] con [RegistroFormScreen].
+ * Conector stateful que enlaza [RegistroFormViewModel], Photo Picker y Cámara con [RegistroFormScreen].
  */
 @Composable
 fun RegistroFormRoute(
@@ -69,6 +82,18 @@ fun RegistroFormRoute(
     viewModel: RegistroFormViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        viewModel.onGalleryPhotoPicked(uri?.toString())
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture(),
+    ) { success ->
+        viewModel.onCameraCaptureResult(success)
+    }
 
     LaunchedEffect(uiState.isSaved) {
         if (uiState.isSaved) {
@@ -84,6 +109,22 @@ fun RegistroFormRoute(
         onObservationChange = viewModel::onObservationChange,
         onDateSelected = viewModel::onDateSelected,
         onTimeSelected = viewModel::onTimeSelected,
+        onPickGalleryClick = {
+            photoPickerLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+            )
+        },
+        onTakePhotoClick = {
+            val uriString = viewModel.prepareCameraCapture()
+            if (uriString != null) {
+                try {
+                    cameraLauncher.launch(Uri.parse(uriString))
+                } catch (_: ActivityNotFoundException) {
+                    viewModel.onCameraLaunchFailed()
+                }
+            }
+        },
+        onRemovePhotoClick = viewModel::onRemovePhotoClick,
         onSaveClick = viewModel::onSaveClick,
         modifier = modifier,
     )
@@ -102,6 +143,9 @@ fun RegistroFormScreen(
     onObservationChange: (String) -> Unit,
     onDateSelected: (Long) -> Unit,
     onTimeSelected: (Int, Int) -> Unit,
+    onPickGalleryClick: () -> Unit,
+    onTakePhotoClick: () -> Unit,
+    onRemovePhotoClick: () -> Unit,
     onSaveClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -248,6 +292,15 @@ fun RegistroFormScreen(
                         ),
                     )
 
+                    PhotoAttachmentSection(
+                        photoFilePath = uiState.photoFilePath,
+                        isImporting = uiState.isImportingPhoto,
+                        photoError = uiState.photoError,
+                        onPickGalleryClick = onPickGalleryClick,
+                        onTakePhotoClick = onTakePhotoClick,
+                        onRemovePhotoClick = onRemovePhotoClick,
+                    )
+
                     uiState.errorMessage?.let { error ->
                         Text(
                             text = error,
@@ -260,7 +313,7 @@ fun RegistroFormScreen(
 
                     Button(
                         onClick = onSaveClick,
-                        enabled = uiState.isFormValid && !uiState.isSaving,
+                        enabled = uiState.isFormValid && !uiState.isSaving && !uiState.isImportingPhoto,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
@@ -342,6 +395,104 @@ fun RegistroFormScreen(
 }
 
 @Composable
+private fun PhotoAttachmentSection(
+    photoFilePath: String?,
+    isImporting: Boolean,
+    photoError: String?,
+    onPickGalleryClick: () -> Unit,
+    onTakePhotoClick: () -> Unit,
+    onRemovePhotoClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Foto adjunta (opcional)",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                if (photoFilePath != null) {
+                    TextButton(
+                        onClick = onRemovePhotoClick,
+                        enabled = !isImporting,
+                    ) {
+                        Text(
+                            text = "Quitar",
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            }
+
+            if (isImporting) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+
+            if (photoFilePath != null) {
+                AsyncImage(
+                    model = File(photoFilePath),
+                    contentDescription = "Vista previa de foto adjunta",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(180.dp)
+                        .clip(MaterialTheme.shapes.medium),
+                    contentScale = ContentScale.Crop,
+                )
+            } else {
+                Text(
+                    text = "La foto se copia al almacenamiento privado de la app para no perderse si la borrás de tu galería.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onPickGalleryClick,
+                    enabled = !isImporting,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(text = if (photoFilePath != null) "Cambiar galería" else "Galería")
+                }
+
+                OutlinedButton(
+                    onClick = onTakePhotoClick,
+                    enabled = !isImporting,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(text = if (photoFilePath != null) "Nueva cámara" else "Cámara")
+                }
+            }
+
+            photoError?.let { error ->
+                Text(
+                    text = error,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun PickerField(
     value: String,
     label: String,
@@ -393,6 +544,9 @@ private fun RegistroFormCreatePreview() {
             onObservationChange = {},
             onDateSelected = {},
             onTimeSelected = { _, _ -> },
+            onPickGalleryClick = {},
+            onTakePhotoClick = {},
+            onRemovePhotoClick = {},
             onSaveClick = {},
         )
     }
