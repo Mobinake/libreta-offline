@@ -7,6 +7,7 @@ import com.tufdora.libretaoffline.data.local.LibretaDatabase
 import com.tufdora.libretaoffline.data.local.RegistroDao
 import com.tufdora.libretaoffline.data.local.RegistroEntity
 import com.tufdora.libretaoffline.data.local.toModel
+import com.tufdora.libretaoffline.data.media.PhotoStorage
 import com.tufdora.libretaoffline.model.Ficha
 import com.tufdora.libretaoffline.model.FichaDetail
 import com.tufdora.libretaoffline.model.FichaSummary
@@ -18,13 +19,14 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Implementación de [LibretaRepository] respaldada por Room y transacciones locales.
+ * Implementación de [LibretaRepository] respaldada por Room, transacciones locales y limpieza de fotos.
  */
 @Singleton
 class RoomLibretaRepository @Inject constructor(
     private val database: LibretaDatabase,
     private val fichaDao: FichaDao,
     private val registroDao: RegistroDao,
+    private val photoStorage: PhotoStorage,
 ) : LibretaRepository {
 
     override fun observeFichaSummaries(query: String): Flow<List<FichaSummary>> {
@@ -86,7 +88,12 @@ class RoomLibretaRepository @Inject constructor(
     }
 
     override suspend fun deleteFicha(fichaId: Long) {
-        fichaDao.deleteById(fichaId)
+        val orphanPhotos = database.withTransaction {
+            val photoPaths = registroDao.getPhotoPathsByFichaId(fichaId)
+            fichaDao.deleteById(fichaId)
+            photoPaths
+        }
+        orphanPhotos.forEach { photoStorage.deletePhoto(it) }
     }
 
     override suspend fun getRegistro(registroId: Long): Registro? =
@@ -100,51 +107,62 @@ class RoomLibretaRepository @Inject constructor(
         observation: String,
         occurredAtEpochMillis: Long,
         photoPath: String?,
-    ): Long = database.withTransaction {
-        val now = System.currentTimeMillis()
-        val cleanTitle = title.trim()
-        val cleanObservation = observation.trim()
+    ): Long {
+        var replacedPhotoPath: String? = null
+        val savedId = database.withTransaction {
+            val now = System.currentTimeMillis()
+            val cleanTitle = title.trim()
+            val cleanObservation = observation.trim()
 
-        if (fichaDao.getById(fichaId) == null) {
-            throw NoSuchElementException("Ficha no encontrada: $fichaId")
-        }
+            if (fichaDao.getById(fichaId) == null) {
+                throw NoSuchElementException("Ficha no encontrada: $fichaId")
+            }
 
-        if (registroId == null || registroId <= 0L) {
-            val insertedId = registroDao.insert(
-                RegistroEntity(
-                    fichaId = fichaId,
+            if (registroId == null || registroId <= 0L) {
+                val insertedId = registroDao.insert(
+                    RegistroEntity(
+                        fichaId = fichaId,
+                        title = cleanTitle,
+                        amountCents = amountCents,
+                        observation = cleanObservation,
+                        photoPath = photoPath,
+                        occurredAtEpochMillis = occurredAtEpochMillis,
+                        createdAtEpochMillis = now,
+                    ),
+                )
+                fichaDao.touchUpdatedAt(fichaId, now)
+                return@withTransaction insertedId
+            }
+
+            val existing = registroDao.getById(registroId)
+                ?: throw NoSuchElementException("Registro no encontrado: $registroId")
+            if (existing.photoPath != null && existing.photoPath != photoPath) {
+                replacedPhotoPath = existing.photoPath
+            }
+            registroDao.update(
+                existing.copy(
                     title = cleanTitle,
                     amountCents = amountCents,
                     observation = cleanObservation,
                     photoPath = photoPath,
                     occurredAtEpochMillis = occurredAtEpochMillis,
-                    createdAtEpochMillis = now,
                 ),
             )
-            fichaDao.touchUpdatedAt(fichaId, now)
-            return@withTransaction insertedId
+            fichaDao.touchUpdatedAt(existing.fichaId, now)
+            existing.id
         }
 
-        val existing = registroDao.getById(registroId)
-            ?: throw NoSuchElementException("Registro no encontrado: $registroId")
-        registroDao.update(
-            existing.copy(
-                title = cleanTitle,
-                amountCents = amountCents,
-                observation = cleanObservation,
-                photoPath = photoPath ?: existing.photoPath,
-                occurredAtEpochMillis = occurredAtEpochMillis,
-            ),
-        )
-        fichaDao.touchUpdatedAt(existing.fichaId, now)
-        existing.id
+        replacedPhotoPath?.let { photoStorage.deletePhoto(it) }
+        return savedId
     }
 
     override suspend fun deleteRegistro(registroId: Long) {
-        database.withTransaction {
-            val existing = registroDao.getById(registroId) ?: return@withTransaction
+        val deletedPhotoPath = database.withTransaction {
+            val existing = registroDao.getById(registroId) ?: return@withTransaction null
             registroDao.deleteById(registroId)
             fichaDao.touchUpdatedAt(existing.fichaId, System.currentTimeMillis())
+            existing.photoPath
         }
+        deletedPhotoPath?.let { photoStorage.deletePhoto(it) }
     }
 }
